@@ -47,6 +47,28 @@ public:
     }
 };
 
+// Separate start and clear thresholds (hysteresis) stop a reading that hovers
+// around one value from raising a new alert on every sample.
+class Fault {
+    int start, clear;
+    bool active = false;
+public:
+    enum class Event { none, started, cleared };
+
+    // A fault with start > clear trips on high values; start < clear trips on low ones.
+    constexpr Fault(int start_at, int clear_at) : start(start_at), clear(clear_at) {}
+
+    Event update(int value) {
+        const bool trips_high = start > clear;
+        const int limit = active ? clear : start;
+        // Starting a high fault and clearing a low fault both mean rising to the limit.
+        const bool reached = trips_high != active ? value >= limit : value <= limit;
+        if (!reached) return Event::none;
+        active = !active;
+        return active ? Event::started : Event::cleared;
+    }
+};
+
 int replay(std::istream& input, std::ostream& output) {
     std::string line;
     if (!std::getline(input, line) ||
@@ -59,6 +81,13 @@ int replay(std::istream& input, std::ostream& output) {
     std::optional<int> last;
     std::size_t accepted = 0, rejected = 0, alerts = 0, gaps = 0, row = 1;
     double mean = 0;
+    Fault temperature{60, 55}, charge{15, 20};
+    const auto report = [&](Fault::Event event, int time, const char* name) {
+        if (event == Fault::Event::none) return;
+        const bool started = event == Fault::Event::started;
+        if (started) ++alerts;
+        output << "t=" << time << ": " << name << (started ? " started\n" : " cleared\n");
+    };
     while (std::getline(input, line)) {
         ++row;
         const auto sample = parse(line);
@@ -74,14 +103,8 @@ int replay(std::istream& input, std::ostream& output) {
         last = sample->time;
         ++accepted;
         mean = history.add(sample->speed);
-        if (sample->temperature >= 60) {
-            ++alerts;
-            output << "t=" << sample->time << ": high temperature\n";
-        }
-        if (sample->charge <= 15) {
-            ++alerts;
-            output << "t=" << sample->time << ": low charge\n";
-        }
+        report(temperature.update(sample->temperature), sample->time, "high temperature");
+        report(charge.update(sample->charge), sample->time, "low charge");
     }
     if (input.bad()) {
         output << "Could not read complete input\n";
