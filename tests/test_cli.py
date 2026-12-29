@@ -1,9 +1,11 @@
+import os
 import pathlib
 import subprocess
 import tempfile
 import unittest
 
-ROOT = pathlib.Path(__file__).resolve().parent
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TELEMETRY = os.environ.get("TELEMETRY", ROOT / "build" / "telemetry")
 HEADER = "time_s,speed_kph,charge_pct,temp_c"
 
 class TelemetryTest(unittest.TestCase):
@@ -11,11 +13,11 @@ class TelemetryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             log = pathlib.Path(folder) / "log.csv"
             log.write_text(header + "\n" + body)
-            return subprocess.run([ROOT / "telemetry", log], capture_output=True, text=True)
+            return subprocess.run([TELEMETRY, log], capture_output=True, text=True)
 
     def test_demo(self):
         result = subprocess.run(
-            [ROOT / "telemetry", ROOT / "sample.csv"], capture_output=True, text=True
+            [TELEMETRY, ROOT / "sample.csv"], capture_output=True, text=True
         )
         self.assertEqual(result.returncode, 0)
         self.assertIn("row 8: invalid reading", result.stdout)
