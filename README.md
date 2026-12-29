@@ -50,6 +50,35 @@ ID `0x120` is the vehicle status message, with 7 data bytes:
 
 The last group stops the replay because the format has no sync marker. Once a header is wrong, nothing shows where the next frame begins, and guessing could turn data bytes into false readings.
 
+## Two threads
+
+One thread reads and decodes the log. The main thread checks timestamps, tracks faults and prints. They share a 64-message queue with fixed storage, guarded by one mutex and two condition variables. Whichever side finishes or fails first closes the queue, which wakes the other side.
+
+When the queue is full, `telemetry` makes the reader wait. A file can wait, and dropping rows would create false gaps. A live bus cannot wait, so the queue also has `try_push`, which refuses the item at once.
+
+`./build/queue_full_demo` compares both policies with 200 messages due 1 ms apart, 2 ms of processing each, and a queue of 8. One run on a 4-core Linux machine gave:
+
+| When full | Processed | Dropped | Times the reader found it full | Latest the reader ran | Oldest message when processed |
+|---|---|---|---|---|---|
+| Wait | 200 | 0 | 185 | 215 ms | 234 ms |
+| Drop the new message | 102 | 98 | Does not wait | under 1 ms | 17 ms |
+
+Waiting keeps every message, but the delay grows for as long as input outpaces processing. Dropping keeps the delay bounded at about one queue's worth of work, but loses about half the data. A larger queue absorbs a short burst; it cannot fix a processor that is always too slow.
+
+To check for data races with ThreadSanitizer:
+
+```sh
+cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS=-fsanitize=thread
+cmake --build build-tsan
+ctest --test-dir build-tsan --output-on-failure
+```
+
+### Debugging note: a race the tests missed
+
+- **Found:** ThreadSanitizer reported nothing, so locks were removed on purpose to see whether it would. Removing the lock from `pop` was reported. Removing it from `try_push` was not, and every test still passed.
+- **Cause:** ThreadSanitizer only sees code that threads actually run at the same time. `push` had a two-thread test, but `try_push` was only called from one thread.
+- **Fixed:** `test_dropping_between_threads_accounts_for_every_item` calls `try_push` and `pop` from different threads. With the lock removed, ThreadSanitizer now reports the race. The shipped `try_push` always had its lock; the gap was in the tests.
+
 ## Layout
 
 | File in `src/` | Job |
@@ -60,6 +89,8 @@ The last group stops the replay because the format has no sync marker. Once a he
 | `message_source` | Presents CSV rows and binary frames as one message type |
 | `speed_history` | Five-sample rolling mean |
 | `fault_monitor` | Fault state machines and their thresholds |
+| `bounded_queue` | Fixed-size queue between two threads |
+| `threaded_replay` | Runs the reader and the replay on separate threads |
 | `replay` | Timestamp checks, event order and the summary |
 
-`tests/unit_tests.cpp` calls these pieces directly. `tests/test_cli.py` runs the built program.
+`tests/unit_tests.cpp` and `tests/queue_tests.cpp` call these pieces directly. `tests/test_cli.py` runs the built program.

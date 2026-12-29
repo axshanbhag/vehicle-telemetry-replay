@@ -15,7 +15,7 @@ struct Message {
         corrupt,  // the rest of the log cannot be located; always the last message
         failed,   // the log is unusable; always the last message
     };
-    Kind kind;
+    Kind kind = Kind::invalid;
     std::size_t number = 0;   // row or frame number, counted from 1
     Reading reading{};        // set for Kind::reading
     const char* error = "";   // set for Kind::corrupt and Kind::failed

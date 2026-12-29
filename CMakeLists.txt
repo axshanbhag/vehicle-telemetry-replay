@@ -19,17 +19,28 @@ add_library(telemetry_core
   src/parser.cpp
   src/reading.cpp
   src/replay.cpp
-  src/speed_history.cpp)
+  src/speed_history.cpp
+  src/threaded_replay.cpp)
 target_include_directories(telemetry_core PUBLIC src)
+find_package(Threads REQUIRED)
+target_link_libraries(telemetry_core PUBLIC Threads::Threads)
 
 add_executable(telemetry src/main.cpp)
 target_link_libraries(telemetry PRIVATE telemetry_core)
+
+add_executable(queue_full_demo tools/queue_full_demo.cpp)
+target_link_libraries(queue_full_demo PRIVATE telemetry_core)
 
 include(CTest)
 if(BUILD_TESTING)
   add_executable(unit_tests tests/unit_tests.cpp)
   target_link_libraries(unit_tests PRIVATE telemetry_core)
   add_test(NAME unit COMMAND unit_tests)
+
+  add_executable(queue_tests tests/queue_tests.cpp)
+  target_link_libraries(queue_tests PRIVATE telemetry_core)
+  add_test(NAME queue COMMAND queue_tests)
+  set_tests_properties(queue PROPERTIES TIMEOUT 60)  # a deadlock fails instead of hanging
 
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
