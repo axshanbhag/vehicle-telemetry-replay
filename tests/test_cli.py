@@ -1,6 +1,7 @@
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -69,6 +70,18 @@ class TelemetryTest(unittest.TestCase):
         result = self.run_log("0,10,100,20", header="wrong")
         self.assertEqual(result.returncode, 2)
         self.assertIn("Invalid or missing CSV header", result.stdout)
+
+    def test_converted_log_matches_csv(self):
+        body = "0,10,50,25\n1,300,15,60\n2,0,0,-50\n5,70,100,200\n70000,9,20,55\n"
+        with tempfile.TemporaryDirectory() as folder:
+            source = pathlib.Path(folder) / "log.csv"
+            binary = pathlib.Path(folder) / "log.bin"
+            source.write_text(HEADER + "\n" + body)
+            subprocess.run([sys.executable, ROOT / "tools" / "csv_to_can.py", source, binary], check=True)
+            result = subprocess.run([TELEMETRY, "--can", binary], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("accepted=5 ", result.stdout)
+        self.assertEqual(result.stdout, self.run_log(body).stdout)
 
 if __name__ == "__main__":
     unittest.main()

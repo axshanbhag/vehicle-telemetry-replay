@@ -22,12 +22,42 @@ The replay prints one line when a fault starts and one when it clears. `alerts` 
 
 The thresholds are illustrative settings for simulated data. The parser accepts plain comma-delimited integer fields. A run returns 2 for an unreadable file, invalid header, or zero valid readings.
 
+## Binary frames
+
+`telemetry --can LOG.bin` reads frames modeled on classic CAN. To try it, convert the sample log (invalid rows are skipped):
+
+```sh
+python3 tools/csv_to_can.py sample.csv build/sample.bin
+./build/telemetry --can build/sample.bin
+```
+
+Each frame is an 11-bit ID in 2 bytes, a length in 1 byte, and 0 to 8 data bytes. Multi-byte values are big-endian. This is a simplified log format, not the bit layout on a real bus, which also carries a checksum and other control bits.
+
+ID `0x120` is the vehicle status message, with 7 data bytes:
+
+| Bytes | Field | Encoding |
+|---|---|---|
+| 0-3 | Time | Unsigned seconds |
+| 4-5, upper 9 bits | Speed | 1 km/h per bit |
+| 4-5, lower 7 bits | Charge | 1% per bit |
+| 6 | Temperature | Value minus 50, in °C |
+
+| Problem | What the replay does |
+|---|---|
+| Unknown ID | Skips the frame using its length and counts it as `unknown` |
+| Known ID with a wrong length or out-of-range value | Rejects the frame and continues |
+| Truncated frame, ID over 11 bits, or length over 8 | Prints the summary so far, stops, and returns 2 |
+
+The last group stops the replay because the format has no sync marker. Once a header is wrong, nothing shows where the next frame begins, and guessing could turn data bytes into false readings.
+
 ## Layout
 
 | File in `src/` | Job |
 |---|---|
 | `reading` | The reading type and its accepted ranges |
 | `parser` | Turns one CSV row into a reading |
+| `can_frame` | Reads binary frames and decodes the status message |
+| `message_source` | Presents CSV rows and binary frames as one message type |
 | `speed_history` | Five-sample rolling mean |
 | `fault_monitor` | Fault state machines and their thresholds |
 | `replay` | Timestamp checks, event order and the summary |

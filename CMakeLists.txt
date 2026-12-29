@@ -13,7 +13,9 @@ if(NOT MSVC)
 endif()
 
 add_library(telemetry_core
+  src/can_frame.cpp
   src/fault_monitor.cpp
+  src/message_source.cpp
   src/parser.cpp
   src/reading.cpp
   src/replay.cpp

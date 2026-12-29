@@ -1,17 +1,25 @@
 #include <fstream>
 #include <iostream>
+#include <string_view>
 
 #include "replay.hpp"
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::cerr << "Usage: telemetry LOG.csv\n";
+    const bool can = argc == 3 && std::string_view(argv[1]) == "--can";
+    if (argc != 2 && !can) {
+        std::cerr << "Usage: telemetry LOG.csv\n       telemetry --can LOG.bin\n";
         return 2;
     }
-    std::ifstream input(argv[1]);
+    const char* path = argv[argc - 1];
+    std::ifstream input(path, can ? std::ios::binary : std::ios::in);
     if (!input) {
-        std::cerr << "Could not open " << argv[1] << '\n';
+        std::cerr << "Could not open " << path << '\n';
         return 2;
     }
-    return replay(input, std::cout);
+    if (can) {
+        CanSource source(input);
+        return replay(source, std::cout);
+    }
+    CsvSource source(input);
+    return replay(source, std::cout);
 }
